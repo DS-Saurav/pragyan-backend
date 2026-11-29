@@ -32,10 +32,12 @@ class AuthenticatedSessionController extends Controller
         }
 
         $user->forceFill(['last_login_at' => now()])->save();
-        $token = $user->createToken('angular-admin')->plainTextToken;
+        $expiresAt = now()->addHours(24);
+        $token = $user->createToken('angular-admin', ['*'], $expiresAt)->plainTextToken;
 
         return response()->json([
             'token' => $token,
+            'expires_at' => $expiresAt->toIso8601String(),
             'user' => $this->formatUser($user),
         ]);
     }
