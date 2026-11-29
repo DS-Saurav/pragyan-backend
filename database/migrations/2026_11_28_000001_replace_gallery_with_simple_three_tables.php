@@ -8,6 +8,14 @@ return new class extends Migration
 {
     public function up(): void
     {
+        Schema::disableForeignKeyConstraints();
+        Schema::dropIfExists('gallery');
+        Schema::dropIfExists('gallery_album_slugs');
+        Schema::dropIfExists('gallery_album_revisions');
+        Schema::dropIfExists('gallery_albums');
+        Schema::dropIfExists('gallery_categories');
+        Schema::enableForeignKeyConstraints();
+
         Schema::create('gallery_categories', function (Blueprint $table) {
             $table->id();
             $table->string('name', 100);
