@@ -8,7 +8,10 @@ use App\Models\Student;
 use App\Models\StudentMeasurement;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class StudentController extends Controller
 {
@@ -94,6 +97,14 @@ class StudentController extends Controller
         $validated['status'] = $validated['status'] ?? 'active';
         $validated['academic_year'] = $validated['academic_year'] ?: (function_exists('current_academic_year') ? current_academic_year() : '2082-2083');
 
+        unset($validated['remove_photo']);
+
+        if ($request->hasFile('photo')) {
+            $validated['photo'] = $this->storePhoto($request->file('photo'));
+        } else {
+            unset($validated['photo']);
+        }
+
         $student = Student::create($validated);
 
         return response()->json(['student' => $this->formatStudent($student)], 201);
@@ -107,6 +118,21 @@ class StudentController extends Controller
     public function update(Request $request, Student $student): JsonResponse
     {
         $validated = $this->validateStudent($request);
+
+        $removePhoto = (bool) ($validated['remove_photo'] ?? false);
+        unset($validated['remove_photo']);
+
+        if ($request->hasFile('photo')) {
+            $newPath = $this->storePhoto($request->file('photo'));
+            $this->deleteStoredPhoto($student->photo);
+            $validated['photo'] = $newPath;
+        } elseif ($removePhoto) {
+            $this->deleteStoredPhoto($student->photo);
+            $validated['photo'] = null;
+        } else {
+            unset($validated['photo']);
+        }
+
         $student->update($validated);
 
         return response()->json(['student' => $this->formatStudent($student->fresh())]);
@@ -141,6 +167,7 @@ class StudentController extends Controller
 
     public function destroy(Student $student): JsonResponse
     {
+        $this->deleteStoredPhoto($student->photo);
         $student->delete();
 
         return response()->json(['deleted' => true]);
@@ -148,12 +175,14 @@ class StudentController extends Controller
 
     private function validateStudent(Request $request): array
     {
+        $this->guardPhpUploadError($request);
+
         return $request->validate([
             'first_name' => 'required|string|max:255',
             'last_name' => 'required|string|max:255',
             'gender' => 'required|string',
-            'dob' => 'required|date',
-            'dob_bs' => 'nullable|string|max:30',
+            'dob' => 'nullable|date',
+            'dob_bs' => 'required|string|max:30',
             'languages_spoken' => 'nullable|string|max:255',
             'address' => 'nullable|string',
             'class_applied' => 'required|string',
@@ -168,7 +197,62 @@ class StudentController extends Controller
             'emergency_contact' => 'nullable|string|max:255',
             'hobbies' => 'nullable|string|max:255',
             'has_allergies' => 'nullable|boolean',
+            'photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'remove_photo' => 'sometimes|boolean',
+        ], [
+            'photo.image' => 'Student photo must be a valid image file.',
+            'photo.mimes' => 'Student photo must be a JPG, JPEG, PNG, or WEBP file.',
+            'photo.max' => 'Student photo must not be larger than 5 MB.',
         ]);
+    }
+
+    private function guardPhpUploadError(Request $request): void
+    {
+        $file = $request->file('photo');
+        if ($file && ! $file->isValid()) {
+            $message = match ($file->getError()) {
+                UPLOAD_ERR_INI_SIZE => sprintf(
+                    'Student photo exceeds the server upload limit (%s). Please choose a smaller image.',
+                    ini_get('upload_max_filesize') ?: '2M'
+                ),
+                UPLOAD_ERR_FORM_SIZE => 'Student photo exceeds the maximum allowed form size.',
+                UPLOAD_ERR_PARTIAL => 'Student photo was only partially uploaded. Please try again.',
+                default => 'Student photo failed to upload: '.$file->getErrorMessage(),
+            };
+
+            throw ValidationException::withMessages(['photo' => [$message]]);
+        }
+    }
+
+    private function storePhoto(UploadedFile $file): string
+    {
+        try {
+            $path = $file->store('students/photos', 'r2');
+        } catch (\Throwable $e) {
+            throw ValidationException::withMessages([
+                'photo' => ['Cloudflare R2 upload failed: '.$e->getMessage()],
+            ]);
+        }
+
+        if (! $path) {
+            throw ValidationException::withMessages([
+                'photo' => ['Cloudflare R2 upload failed: storage returned an empty path.'],
+            ]);
+        }
+
+        return $path;
+    }
+
+    private function deleteStoredPhoto(?string $path): void
+    {
+        $trimmed = trim((string) $path);
+        if ($trimmed === '' || str_starts_with($trimmed, 'http://') || str_starts_with($trimmed, 'https://') || str_starts_with($trimmed, '/')) {
+            return;
+        }
+
+        if (Storage::disk('r2')->exists($trimmed)) {
+            Storage::disk('r2')->delete($trimmed);
+        }
     }
 
     private function formatStudent(Student $s): array
@@ -178,6 +262,7 @@ class StudentController extends Controller
             'admNumber' => $s->adm_number,
             'firstName' => $s->first_name,
             'lastName' => $s->last_name,
+            'photo' => $s->photoUrl(),
             'gender' => $s->gender,
             'dob' => $s->dob ? (string) $s->dob : '',
             'dobBs' => (string) ($s->dob_bs ?? ''),

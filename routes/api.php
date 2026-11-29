@@ -25,7 +25,7 @@ use App\Http\Controllers\Admin\MarksEntryController;
 use App\Http\Controllers\Admin\MediaFoundationController;
 use App\Http\Controllers\Admin\NewsStoryController;
 use App\Http\Controllers\Admin\NoticeController;
-use App\Http\Controllers\Admin\ParentController;
+use App\Http\Controllers\Admin\ParentTestimonialController;
 use App\Http\Controllers\Admin\PayrollController;
 use App\Http\Controllers\Admin\PtmController;
 use App\Http\Controllers\Admin\PublicAdmissionCycleController;
@@ -253,12 +253,6 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
         Route::patch('/admin/hero-slides/{heroSlide}', [HeroSlideController::class, 'update'])->whereNumber('heroSlide');
         Route::delete('/admin/hero-slides/{heroSlide}', [HeroSlideController::class, 'destroy'])->whereNumber('heroSlide');
 
-        // Parents
-        Route::get('/admin/parents/export-csv', [ParentController::class, 'exportCsv']);
-        Route::post('/admin/parents/{parent}/link-child', [ParentController::class, 'linkChild']);
-        Route::delete('/admin/parents/{parent}/unlink-child/{student}', [ParentController::class, 'unlinkChild']);
-        Route::apiResource('/admin/parents', ParentController::class);
-
         // Subjects
         Route::get('/admin/subjects/export-csv', [SubjectController::class, 'exportCsv']);
         Route::apiResource('/admin/subjects', SubjectController::class);
@@ -266,6 +260,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
         // Teachers
         Route::get('/admin/teachers/export-csv', [TeacherController::class, 'exportCsv']);
         Route::apiResource('/admin/teachers', TeacherController::class);
+
+        // Parent Testimonials
+        Route::patch('/admin/parent-testimonials/{parentTestimonial}/toggle', [ParentTestimonialController::class, 'toggle']);
+        Route::apiResource('/admin/parent-testimonials', ParentTestimonialController::class);
 
         // Assets
         Route::post('/admin/assets/{asset}/issue', [AssetController::class, 'issueItem']);

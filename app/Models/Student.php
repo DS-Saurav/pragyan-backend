@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Storage;
 
 class Student extends Model
 {
@@ -84,13 +85,22 @@ class Student extends Model
         return $this->hasMany(Attendance::class);
     }
 
-    public function parents(): BelongsToMany
-    {
-        return $this->belongsToMany(ParentModel::class, 'parent_student', 'student_id', 'parent_id');
-    }
-
     public function getFullNameAttribute(): string
     {
         return trim($this->first_name.' '.$this->last_name);
+    }
+
+    public function photoUrl(): string
+    {
+        $path = trim((string) $this->photo);
+        if ($path === '') {
+            return '';
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://') || str_starts_with($path, '/')) {
+            return $path;
+        }
+
+        return Storage::disk('r2')->url($path);
     }
 }
